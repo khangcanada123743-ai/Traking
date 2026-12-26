@@ -1,0 +1,525 @@
+package com.trackvn.live;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends AppCompatActivity {
+    // Doi thanh URL server Node.js cua ban neu muon ket noi API truc tiep (VD: "https://trackvn.yourdomain.com")
+    // De trong "" de chay giao dien nhung san trong assets/index.html
+    private static final String LIVE_WEB_URL = "";
+
+    // Dung channel ID moi de Android ap dung am thanh tuy chinh ngay lap tuc
+    public static final String CHANNEL_ALERT_ID = "trackvn_order_alerts_custom_v3";
+    private static final int REQ_POST_NOTIFICATIONS = 2001;
+
+    private WebView webView;
+    private MediaPlayer mediaPlayer;
+    private ValueCallback<Uri[]> filePathCallback;
+    private final ExecutorService voucherExecutor = Executors.newFixedThreadPool(2);
+    private final ExecutorService qrExecutor = Executors.newFixedThreadPool(2);
+
+    private final ActivityResultLauncher<Intent> fileChooserLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (filePathCallback == null) return;
+                Uri[] uris = null;
+                if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+                    uris = WebChromeClient.FileChooserParams.parseResult(result.getResultCode(), result.getData());
+                    if (uris == null && result.getData().getData() != null) {
+                        uris = new Uri[] { result.getData().getData() };
+                    }
+                }
+                filePathCallback.onReceiveValue(uris);
+                filePathCallback = null;
+            });
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        createAlertNotificationChannel();
+        requestNotificationPermissionIfNeeded();
+        startBackgroundMonitorService();
+
+        webView = new WebView(this);
+        webView.setFitsSystemWindows(true);
+        setContentView(webView);
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setAllowFileAccess(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+
+        // Cau noi JS -> Android Native Notification + Am thanh tuy chinh tu video
+        webView.addJavascriptInterface(new AndroidNotificationBridge(this), "AndroidNotify");
+        // Cau noi JS -> Android Native Shopee (Auto Voucher + QR Login + ZXing Decoder + Clipboard)
+        webView.addJavascriptInterface(new AndroidShopeeBridge(this), "AndroidShopee");
+
+        webView.setWebViewClient(new WebViewClient());
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (filePathCallback != null) {
+                    filePathCallback.onReceiveValue(null);
+                    filePathCallback = null;
+                }
+                filePathCallback = callback;
+                try {
+                    Intent contentIntent = new Intent(Intent.ACTION_GET_CONTENT);
+                    contentIntent.addCategory(Intent.CATEGORY_OPENABLE);
+                    contentIntent.setType("image/*");
+                    Intent chooser = Intent.createChooser(contentIntent, "Chọn ảnh chứa mã QR Shopee");
+                    fileChooserLauncher.launch(chooser);
+                    return true;
+                } catch (ActivityNotFoundException e) {
+                    filePathCallback = null;
+                    return false;
+                }
+            }
+        });
+
+        if (LIVE_WEB_URL != null && !LIVE_WEB_URL.isEmpty()) {
+            webView.loadUrl(LIVE_WEB_URL);
+        } else {
+            webView.loadUrl("file:///android_asset/index.html");
+        }
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (webView != null && webView.canGoBack()) {
+                    webView.goBack();
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
+        });
+    }
+
+    private Uri getCustomAlertSoundUri() {
+        return Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.order_alert);
+    }
+
+    private void createAlertNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Uri soundUri = getCustomAlertSoundUri();
+            AudioAttributes audioAttributes = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ALERT_ID,
+                    "Cảnh báo đơn hàng TrackVN (Âm thanh tùy chỉnh)",
+                    NotificationManager.IMPORTANCE_HIGH
+            );
+            channel.setDescription("Thông báo kèm âm thanh tùy chỉnh khi đơn hàng sắp giao, bị hủy, giao lỗi, lưu voucher hoặc xác minh QR.");
+            channel.setSound(soundUri, audioAttributes);
+            channel.enableVibration(true);
+            channel.setVibrationPattern(new long[]{0, 250, 150, 250});
+
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) {
+                manager.createNotificationChannel(channel);
+            }
+        }
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(
+                        this,
+                        new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                        REQ_POST_NOTIFICATIONS
+                );
+            }
+        }
+    }
+
+    private void startBackgroundMonitorService() {
+        Intent serviceIntent = new Intent(this, OrderMonitorService.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ContextCompat.startForegroundService(this, serviceIntent);
+        } else {
+            startService(serviceIntent);
+        }
+    }
+
+    private void playCustomSoundInternal() {
+        try {
+            if (mediaPlayer != null) {
+                mediaPlayer.release();
+                mediaPlayer = null;
+            }
+            mediaPlayer = MediaPlayer.create(this, R.raw.order_alert);
+            if (mediaPlayer != null) {
+                mediaPlayer.setOnCompletionListener(mp -> {
+                    mp.release();
+                    if (mediaPlayer == mp) {
+                        mediaPlayer = null;
+                    }
+                });
+                mediaPlayer.start();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (mediaPlayer != null) {
+            mediaPlayer.release();
+            mediaPlayer = null;
+        }
+        if (filePathCallback != null) {
+            filePathCallback.onReceiveValue(null);
+            filePathCallback = null;
+        }
+        voucherExecutor.shutdownNow();
+        qrExecutor.shutdownNow();
+        super.onDestroy();
+    }
+
+    public class AndroidShopeeBridge {
+        private final Context context;
+
+        public AndroidShopeeBridge(Context context) {
+            this.context = context;
+        }
+
+        @JavascriptInterface
+        public boolean isAvailable() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean hasQrDecoder() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public String readClipboardText() {
+            try {
+                ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null && cm.hasPrimaryClip()) {
+                    ClipData clip = cm.getPrimaryClip();
+                    if (clip != null && clip.getItemCount() > 0) {
+                        CharSequence cs = clip.getItemAt(0).coerceToText(context);
+                        return cs != null ? cs.toString() : "";
+                    }
+                }
+            } catch (Exception ignored) {}
+            return "";
+        }
+
+        @JavascriptInterface
+        public String readClipboardImageBase64() {
+            try {
+                ClipboardManager cm = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm == null || !cm.hasPrimaryClip()) return "";
+                ClipData clip = cm.getPrimaryClip();
+                if (clip == null || clip.getItemCount() == 0) return "";
+                Uri uri = clip.getItemAt(0).getUri();
+                if (uri == null) return "";
+
+                try (InputStream is = context.getContentResolver().openInputStream(uri)) {
+                    if (is == null) return "";
+                    Bitmap bmp = BitmapFactory.decodeStream(is);
+                    if (bmp == null) return "";
+                    int maxSide = 1600;
+                    int w = bmp.getWidth();
+                    int h = bmp.getHeight();
+                    if (Math.max(w, h) > maxSide) {
+                        float scale = (float) maxSide / Math.max(w, h);
+                        Bitmap scaled = Bitmap.createScaledBitmap(bmp, Math.round(w * scale), Math.round(h * scale), true);
+                        if (scaled != bmp) bmp.recycle();
+                        bmp = scaled;
+                    }
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    bmp.compress(Bitmap.CompressFormat.PNG, 95, baos);
+                    bmp.recycle();
+                    return "data:image/png;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                }
+            } catch (Exception ignored) {}
+            return "";
+        }
+
+        @JavascriptInterface
+        public void decodeQrFromBase64(String base64Data, String callbackId) {
+            qrExecutor.execute(() -> {
+                JSONObject result = ShopeeQrLoginClient.decodeQrFromBase64(base64Data);
+                final String jsCall = "window.__onAndroidQrDecodeResult && window.__onAndroidQrDecodeResult("
+                        + JSONObject.quote(callbackId != null ? callbackId : "")
+                        + ", "
+                        + result.toString()
+                        + ");";
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(jsCall, null);
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
+        public void readMailboxes(String rawLines, boolean useGraphApi, boolean useOAuth2, boolean includeJunk, int maxMessages, String customEndpoint, String callbackId) {
+            qrExecutor.execute(() -> {
+                JSONObject result = MailReaderClient.readMailboxes(rawLines, useGraphApi, useOAuth2, includeJunk, maxMessages, customEndpoint);
+                String safeJson = result.toString()
+                        .replace("\u2028", "\\u2028")
+                        .replace("\u2029", "\\u2029");
+                final String jsCall = "window.__onAndroidMailReaderResult && window.__onAndroidMailReaderResult("
+                        + JSONObject.quote(callbackId != null ? callbackId : "")
+                        + ", "
+                        + safeJson
+                        + ");";
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(jsCall, null);
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
+        public void mailApiRequest(String method, String url, String headersJson, String body, String callbackId) {
+            qrExecutor.execute(() -> {
+                JSONObject result = MailApiClient.executeRequest(method, url, headersJson, body);
+                final String jsCall = "window.__onAndroidMailApiResult && window.__onAndroidMailApiResult("
+                        + JSONObject.quote(callbackId != null ? callbackId : "")
+                        + ", "
+                        + result.toString()
+                        + ");";
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(jsCall, null);
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
+        public void otpApiRequest(String method, String url, String headersJson, String body, String callbackId) {
+            qrExecutor.execute(() -> {
+                JSONObject result = OtpApiClient.executeRequest(method, url, headersJson, body);
+                final String jsCall = "window.__onAndroidOtpApiResult && window.__onAndroidOtpApiResult("
+                        + JSONObject.quote(callbackId != null ? callbackId : "")
+                        + ", "
+                        + result.toString()
+                        + ");";
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(jsCall, null);
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
+        public void generateLoginQr(String customEndpoint, String callbackId) {
+            qrExecutor.execute(() -> {
+                JSONObject result = ShopeeQrCookieGetter.generateQr(customEndpoint);
+                final String jsCall = "window.__onAndroidGenQrResult && window.__onAndroidGenQrResult("
+                        + JSONObject.quote(callbackId != null ? callbackId : "")
+                        + ", "
+                        + result.toString()
+                        + ");";
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(jsCall, null);
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
+        public void checkLoginQrStatus(String qrcodeId, String customEndpoint, String callbackId) {
+            qrExecutor.execute(() -> {
+                JSONObject result = ShopeeQrCookieGetter.checkQrStatus(qrcodeId, customEndpoint);
+                final String jsCall = "window.__onAndroidCheckQrResult && window.__onAndroidCheckQrResult("
+                        + JSONObject.quote(callbackId != null ? callbackId : "")
+                        + ", "
+                        + result.toString()
+                        + ");";
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(jsCall, null);
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
+        public void runCookieService(String serviceId, String payloadJson, String customEndpoint, String callbackId) {
+            qrExecutor.execute(() -> {
+                JSONObject result = ShopeeCookieSuiteClient.runService(serviceId, payloadJson, customEndpoint);
+                final String jsCall = "window.__onAndroidCookieServiceResult && window.__onAndroidCookieServiceResult("
+                        + JSONObject.quote(callbackId != null ? callbackId : "")
+                        + ", "
+                        + result.toString()
+                        + ");";
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(jsCall, null);
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
+        public void confirmQrLogin(String cookieInput, String qrInput, String customEndpoint, String callbackId) {
+            qrExecutor.execute(() -> {
+                JSONObject result = ShopeeQrLoginClient.confirmQrLogin(cookieInput, qrInput, customEndpoint);
+                final String jsCall = "window.__onAndroidQrLoginResult && window.__onAndroidQrLoginResult("
+                        + JSONObject.quote(callbackId != null ? callbackId : "")
+                        + ", "
+                        + result.toString()
+                        + ");";
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(jsCall, null);
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
+        public void scanNewUserVouchers(String cookie, String keywordsCsv, String callbackId) {
+            voucherExecutor.execute(() -> {
+                JSONObject result = ShopeeVoucherClient.scanNewUserVouchers(cookie, keywordsCsv);
+                final String jsCall = "window.__onAndroidVoucherScanResult && window.__onAndroidVoucherScanResult("
+                        + JSONObject.quote(callbackId != null ? callbackId : "")
+                        + ", "
+                        + result.toString()
+                        + ");";
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(jsCall, null);
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
+        public void saveVoucher(String cookie, String voucherInput, String callbackId) {
+            voucherExecutor.execute(() -> {
+                JSONObject result = ShopeeVoucherClient.saveVoucher(cookie, voucherInput);
+                final String jsCall = "window.__onAndroidVoucherResult && window.__onAndroidVoucherResult("
+                        + JSONObject.quote(callbackId != null ? callbackId : "")
+                        + ", "
+                        + result.toString()
+                        + ");";
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript(jsCall, null);
+                    }
+                });
+            });
+        }
+    }
+
+    public class AndroidNotificationBridge {
+        private final Context context;
+
+        public AndroidNotificationBridge(Context context) {
+            this.context = context;
+        }
+
+        @JavascriptInterface
+        public boolean isNotificationEnabled() {
+            return NotificationManagerCompat.from(context).areNotificationsEnabled();
+        }
+
+        @JavascriptInterface
+        public void requestPermission() {
+            runOnUiThread(() -> requestNotificationPermissionIfNeeded());
+        }
+
+        @JavascriptInterface
+        public void playAlertSound() {
+            runOnUiThread(() -> playCustomSoundInternal());
+        }
+
+        @JavascriptInterface
+        public void sendNotification(String title, String body, String tag, boolean isUrgent) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                            != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> requestNotificationPermissionIfNeeded());
+                return;
+            }
+
+            Intent openIntent = new Intent(context, MainActivity.class);
+            openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent pendingIntent = PendingIntent.getActivity(
+                    context,
+                    (tag != null ? tag.hashCode() : 0),
+                    openIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+
+            int icon = isUrgent ? android.R.drawable.ic_dialog_alert : android.R.drawable.ic_dialog_info;
+            Uri soundUri = getCustomAlertSoundUri();
+
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ALERT_ID)
+                    .setSmallIcon(icon)
+                    .setContentTitle(title != null ? title : "TrackVN Live")
+                    .setContentText(body != null ? body : "")
+                    .setStyle(new NotificationCompat.BigTextStyle().bigText(body != null ? body : ""))
+                    .setPriority(isUrgent ? NotificationCompat.PRIORITY_MAX : NotificationCompat.PRIORITY_HIGH)
+                    .setSound(soundUri)
+                    .setDefaults(NotificationCompat.DEFAULT_VIBRATE | NotificationCompat.DEFAULT_LIGHTS)
+                    .setAutoCancel(true)
+                    .setContentIntent(pendingIntent);
+
+            int notifyId = (tag != null && !tag.isEmpty())
+                    ? Math.abs(tag.hashCode()) + 2000
+                    : (int) (System.currentTimeMillis() % 100000) + 2000;
+
+            NotificationManagerCompat.from(context).notify(notifyId, builder.build());
+        }
+    }
+}
