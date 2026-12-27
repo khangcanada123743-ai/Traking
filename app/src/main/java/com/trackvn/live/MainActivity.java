@@ -96,7 +96,14 @@ public class MainActivity extends AppCompatActivity {
         // Cau noi JS -> Android Native Shopee (Auto Voucher + QR Login + ZXing Decoder + Clipboard)
         webView.addJavascriptInterface(new AndroidShopeeBridge(this), "AndroidShopee");
 
-        webView.setWebViewClient(new WebViewClient());
+        webView.setWebViewClient(new android.webkit.WebViewClient() {
+            @Override
+            public void onReceivedError(android.webkit.WebView view, int errorCode, String description, String failingUrl) {
+                if (failingUrl != null && failingUrl.contains("github.io")) {
+                    view.loadUrl("file:///android_asset/index.html");
+                }
+            }
+        });
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
@@ -122,7 +129,7 @@ public class MainActivity extends AppCompatActivity {
         if (LIVE_WEB_URL != null && !LIVE_WEB_URL.isEmpty()) {
             webView.loadUrl(LIVE_WEB_URL);
         } else {
-            webView.loadUrl("file:///android_asset/index.html");
+            webView.loadUrl("https://khangcanada123743-ai.github.io/Traking/app/src/main/assets/index.html?v=" + System.currentTimeMillis());
         }
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
