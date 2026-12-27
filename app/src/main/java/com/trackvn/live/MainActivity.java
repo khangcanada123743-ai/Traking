@@ -500,14 +500,14 @@ public class MainActivity extends AppCompatActivity {
                             return;
                         }
                         if (url.contains("/verify/")) {
-                            finish.accept("{\"ok\":false,\"message\":\"Shopee yeu cau xac minh Captcha\"}");
+                            hv.setAlpha(1.0f); hv.bringToFront();
                             return;
                         }
                         view.evaluateJavascript(hookJs, null);
                     }
                     @Override
                     public void onPageFinished(android.webkit.WebView view, String url) {
-                        if (!done[0] && url != null && url.contains("shopee.vn")) view.evaluateJavascript(hookJs, null);
+                        if (!done[0] && url != null && url.contains("/verify/")) { hv.setAlpha(1.0f); hv.bringToFront(); } if (!done[0] && url != null && url.contains("shopee.vn")) view.evaluateJavascript(hookJs, null);
                     }
                 });
                 hv.loadUrl("https://shopee.vn/user/purchase/");
