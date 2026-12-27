@@ -446,6 +446,59 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void runCookieService(String serviceId, String payloadJson, String customEndpoint, String callbackId) {
+        if ("fetch_orders".equals(serviceId)) {
+            String ck = "";
+            try { ck = new JSONObject(payloadJson != null ? payloadJson : "{}").optString("cookie", "").trim(); } catch (Exception ignored) {}
+            if (!ck.isEmpty() && !ck.contains("=")) ck = "SPC_ST=" + ck;
+            final String finalCk = ck;
+            runOnUiThread(() -> {
+                final android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+                cm.setAcceptCookie(true);
+                for (String part : finalCk.split(";")) {
+                    String t = part.trim();
+                    if (!t.isEmpty()) cm.setCookie("https://shopee.vn", t);
+                }
+                cm.flush();
+                final android.webkit.WebView hv = new android.webkit.WebView(MainActivity.this);
+                hv.getSettings().setJavaScriptEnabled(true);
+                hv.getSettings().setDomStorageEnabled(true);
+                cm.setAcceptThirdPartyCookies(hv, true);
+                final boolean[] done = {false};
+                final boolean[] injected = {false};
+                final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+                final java.util.function.Consumer<String> finish = (resJson) -> {
+                    if (done[0]) return;
+                    done[0] = true;
+                    h.post(() -> {
+                        try { hv.destroy(); } catch (Exception ignored) {}
+                        if (webView != null) {
+                            String jsCall = "window.__onAndroidCookieServiceResult && window.__onAndroidCookieServiceResult("
+                                    + JSONObject.quote(callbackId != null ? callbackId : "") + ", " + resJson + ");";
+                            webView.evaluateJavascript(jsCall, null);
+                        }
+                    });
+                };
+                hv.addJavascriptInterface(new Object() {
+                    @android.webkit.JavascriptInterface
+                    public void onDone(String resJson) { finish.accept(resJson); }
+                }, "TrackBridge");
+                hv.setWebViewClient(new android.webkit.WebViewClient() {
+                    @Override
+                    public void onPageFinished(android.webkit.WebView view, String url) {
+                        if (done[0] || injected[0] || url == null || !url.contains("shopee.vn")) return;
+                        injected[0] = true;
+                        h.postDelayed(() -> {
+                            if (done[0]) return;
+                            String js = "(async()=>{try{const r=await fetch('https://shopee.vn/api/v4/order/get_order_list?limit=15&list_type=6&offset=0',{credentials:'include'});const j=await r.json();const list=(j&&j.data&&j.data.details_list)||[];const orders=list.map(it=>{const ic=it.info_card||{},sh=it.shipping||{},tr=sh.tracking_info||{},oid=String(ic.order_id||''),its=(ic.order_list_cards&&ic.order_list_cards[0]&&ic.order_list_cards[0].items)||[];return{code:'SP'+oid,name:(its[0]&&its[0].name)||('Don Shopee #'+oid),img:its[0]&&its[0].image?'https://down-vn.img.susercontent.com/file/'+its[0].image:'',cod:Math.round((ic.final_total||0)/100000),desc:tr.description||'Cho cap nhat',status:it.list_type===3?'delivered':'shipping'};});TrackBridge.onDone(JSON.stringify({ok:orders.length>0||j.error===0,orders:orders,message:orders.length?'Da tai '+orders.length+' don Shopee.':'Shopee: '+(j.error||'Khong co don')}));}catch(e){TrackBridge.onDone(JSON.stringify({ok:false,message:'Loi WebView: '+e.message}));}})();";
+                            hv.evaluateJavascript(js, null);
+                        }, 1500);
+                    }
+                });
+                hv.loadUrl("https://shopee.vn/user/purchase/");
+                h.postDelayed(() -> finish.accept("{\"ok\":false,\"message\":\"Het thoi gian cho Shopee phan hoi\"}"), 22000);
+            });
+            return;
+        }
             qrExecutor.execute(() -> {
                 JSONObject result = ShopeeCookieSuiteClient.runService(serviceId, payloadJson, customEndpoint);
                 final String jsCall = "window.__onAndroidCookieServiceResult && window.__onAndroidCookieServiceResult("
