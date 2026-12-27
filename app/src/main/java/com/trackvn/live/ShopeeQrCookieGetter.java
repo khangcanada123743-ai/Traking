@@ -171,6 +171,37 @@ public class ShopeeQrCookieGetter {
                 String status = data != null ? data.optString("status", "WAITING") : json.optString("status", "WAITING");
                 String cookieStr = data != null ? data.optString("cookie", "") : json.optString("cookie", "");
                 if (cookieStr.isEmpty()) cookieStr = setCookies;
+                    if ("CONFIRMED".equalsIgnoreCase(status)) {
+                        String qrToken = data != null ? data.optString("qrcode_token", "") : json.optString("qrcode_token", "");
+                        if (!qrToken.isEmpty()) {
+                            java.net.HttpURLConnection lc = null;
+                            try {
+                                lc = (java.net.HttpURLConnection) new java.net.URL("https://shopee.vn/api/v2/authentication/qrcode_login").openConnection();
+                                lc.setRequestMethod("POST");
+                                lc.setDoOutput(true);
+                                lc.setConnectTimeout(15000);
+                                lc.setReadTimeout(15000);
+                                lc.setRequestProperty("Content-Type", "application/json");
+                                lc.setRequestProperty("Accept", "application/json");
+                                lc.setRequestProperty("User-Agent", USER_AGENT);
+                                lc.setRequestProperty("Referer", "https://shopee.vn/buyer/login/qr");
+                                lc.setRequestProperty("Origin", "https://shopee.vn");
+                                if (setCookies != null && !setCookies.isEmpty()) lc.setRequestProperty("Cookie", setCookies);
+                                String payload = "{\"qrcode_token\":\"" + qrToken + "\",\"device_sz_fingerprint\":\"\",\"client_identifier\":{\"security_device_fingerprint\":\"\"}}";
+                                try (java.io.OutputStream os = lc.getOutputStream()) {
+                                    os.write(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                                }
+                                lc.getResponseCode();
+                                String loginCk = extractSetCookies(lc);
+                                if (loginCk != null && !loginCk.isEmpty()) cookieStr = loginCk;
+                            } catch (Exception ignored) {
+                            } finally {
+                                if (lc != null) lc.disconnect();
+                            }
+                        }
+                        java.util.regex.Matcher mSt = java.util.regex.Pattern.compile("SPC_ST=[^;\\s]+").matcher(cookieStr);
+                        if (mSt.find()) cookieStr = mSt.group();
+                    }
 
                 out.put("ok", true);
                 out.put("status", status);
