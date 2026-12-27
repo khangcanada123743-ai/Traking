@@ -456,22 +456,24 @@ public class MainActivity extends AppCompatActivity {
                 cm.setAcceptCookie(true);
                 for (String part : finalCk.split(";")) {
                     String t = part.trim();
-                    if (!t.isEmpty()) cm.setCookie("https://shopee.vn", t);
+                    if (!t.isEmpty()) cm.setCookie("https://shopee.vn", t + "; Domain=.shopee.vn; Path=/");
                 }
                 cm.flush();
                 final android.webkit.WebView hv = new android.webkit.WebView(MainActivity.this);
                 hv.getSettings().setJavaScriptEnabled(true);
                 hv.getSettings().setDomStorageEnabled(true);
-                String ua = hv.getSettings().getUserAgentString();
-                if (ua != null) hv.getSettings().setUserAgentString(ua.replace("; wv", ""));
+                hv.getSettings().setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
                 cm.setAcceptThirdPartyCookies(hv, true);
+                hv.setAlpha(0.01f);
+                final android.view.ViewGroup root = findViewById(android.R.id.content);
+                if (root != null) root.addView(hv, new android.widget.FrameLayout.LayoutParams(1, 1));
                 final boolean[] done = {false};
                 final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
                 final java.util.function.Consumer<String> finish = (resJson) -> {
                     if (done[0]) return;
                     done[0] = true;
                     h.post(() -> {
-                        try { hv.destroy(); } catch (Exception ignored) {}
+                        try { if (root != null) root.removeView(hv); hv.destroy(); } catch (Exception ignored) {}
                         if (webView != null) {
                             String jsCall = "window.__onAndroidCookieServiceResult && window.__onAndroidCookieServiceResult("
                                     + JSONObject.quote(callbackId != null ? callbackId : "") + ", " + resJson + ");";
@@ -486,10 +488,19 @@ public class MainActivity extends AppCompatActivity {
                 final String hookJs = "(function(){if(window.__tkHook)return;window.__tkHook=1;function handle(txt){try{const j=JSON.parse(txt);const list=(j&&j.data&&j.data.details_list)||[];if(!j||(!list.length&&j.error===undefined))return;const orders=list.map(it=>{const ic=it.info_card||{},sh=it.shipping||{},tr=sh.tracking_info||{},oid=String(ic.order_id||''),its=(ic.order_list_cards&&ic.order_list_cards[0]&&ic.order_list_cards[0].items)||[];return{code:'SP'+oid,name:(its[0]&&its[0].name)||('Don Shopee #'+oid),img:its[0]&&its[0].image?'https://down-vn.img.susercontent.com/file/'+its[0].image:'',cod:Math.round((ic.final_total||0)/100000),desc:tr.description||'Cho cap nhat',status:it.list_type===3?'delivered':'shipping'};});TrackBridge.onDone(JSON.stringify({ok:orders.length>0||j.error===0,orders:orders,message:orders.length?'Da tai '+orders.length+' don Shopee.':'Shopee: '+(j.error||'Khong co don')}));}catch(e){}}const of=window.fetch;if(of){window.fetch=function(...a){const u=String((a[0]&&a[0].url)||a[0]||'');return of.apply(this,a).then(r=>{if(u.includes('get_order_list'))r.clone().text().then(handle);return r;});};}const oo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){this.__u=String(u||'');return oo.apply(this,arguments);};const os=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(){this.addEventListener('load',function(){if(this.__u&&this.__u.includes('get_order_list'))handle(this.responseText);});return os.apply(this,arguments);};})();";
                 hv.setWebViewClient(new android.webkit.WebViewClient() {
                     @Override
+                    public boolean shouldOverrideUrlLoading(android.webkit.WebView view, android.webkit.WebResourceRequest req) {
+                        String u = req.getUrl() != null ? req.getUrl().toString() : "";
+                        return !u.startsWith("http");
+                    }
+                    @Override
                     public void onPageStarted(android.webkit.WebView view, String url, android.graphics.Bitmap favicon) {
                         if (done[0] || url == null) return;
                         if (url.contains("/buyer/login")) {
-                            finish.accept("{\"ok\":false,\"message\":\"Cookie het han hoac chua dang nhap Shopee\"}");
+                            finish.accept("{\"ok\":false,\"message\":\"Shopee yeu cau dang nhap lai (Cookie thieu hoac het han)\"}");
+                            return;
+                        }
+                        if (url.contains("/verify/")) {
+                            finish.accept("{\"ok\":false,\"message\":\"Shopee yeu cau xac minh Captcha\"}");
                             return;
                         }
                         view.evaluateJavascript(hookJs, null);
@@ -500,7 +511,7 @@ public class MainActivity extends AppCompatActivity {
                     }
                 });
                 hv.loadUrl("https://shopee.vn/user/purchase/");
-                h.postDelayed(() -> finish.accept("{\"ok\":false,\"message\":\"Het thoi gian cho Shopee tai don\"}"), 25000);
+                h.postDelayed(() -> finish.accept("{\"ok\":false,\"message\":\"Het thoi gian tai don (URL: " + (hv.getUrl() != null ? hv.getUrl() : "") + ")\"}"), 25000);
             });
             return;
         }
