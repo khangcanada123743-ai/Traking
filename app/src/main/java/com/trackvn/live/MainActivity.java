@@ -234,6 +234,51 @@ public class MainActivity extends AppCompatActivity {
         public boolean isAvailable() {
             return true;
         }
+    @JavascriptInterface
+    public void openQrWebView() {
+        runOnUiThread(() -> {
+            final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+            final boolean[] done = {false};
+            final android.app.Dialog dlg = new android.app.Dialog(MainActivity.this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+            android.widget.LinearLayout root = new android.widget.LinearLayout(MainActivity.this);
+            root.setOrientation(android.widget.LinearLayout.VERTICAL);
+            android.widget.Button closeBtn = new android.widget.Button(MainActivity.this);
+            closeBtn.setText("✕ Đóng cửa sổ QR Shopee");
+            final android.webkit.WebView qv = new android.webkit.WebView(MainActivity.this);
+            android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            cm.removeAllCookies(null);
+            cm.flush();
+            cm.setAcceptThirdPartyCookies(qv, true);
+            qv.getSettings().setJavaScriptEnabled(true);
+            qv.getSettings().setDomStorageEnabled(true);
+            qv.getSettings().setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
+            qv.setWebViewClient(new android.webkit.WebViewClient());
+            root.addView(closeBtn, new android.widget.LinearLayout.LayoutParams(-1, -2));
+            root.addView(qv, new android.widget.LinearLayout.LayoutParams(-1, -1));
+            dlg.setContentView(root);
+            closeBtn.setOnClickListener(v -> { done[0] = true; dlg.dismiss(); qv.destroy(); });
+            dlg.setOnDismissListener(d -> { done[0] = true; });
+            dlg.show();
+            qv.loadUrl("https://shopee.vn/buyer/login/qr");
+            final Runnable[] poll = new Runnable[1];
+            poll[0] = () -> {
+                if (done[0]) return;
+                String ck = cm.getCookie("https://shopee.vn");
+                if (ck != null && ck.contains("SPC_ST=")) {
+                    done[0] = true;
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("SPC_ST=[^;\\s]+").matcher(ck);
+                    String st = m.find() ? m.group() : ck;
+                    webView.evaluateJavascript("window.__onQrWebViewCookie && window.__onQrWebViewCookie(" + org.json.JSONObject.quote(st) + ");", null);
+                    dlg.dismiss();
+                    qv.destroy();
+                } else {
+                    h.postDelayed(poll[0], 1500);
+                }
+            };
+            h.postDelayed(poll[0], 2000);
+        });
+    }
 
         @JavascriptInterface
         public boolean hasQrDecoder() {
