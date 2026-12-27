@@ -6707,6 +6707,79 @@
   });
 })();
 </script>
+
+<script>
+(function(){
+  if(document.getElementById('btnQrFast')) return;
+  const origCb = window.__onAndroidCookieServiceResult;
+  const cbs = {};
+  window.__onAndroidCookieServiceResult = function(id, res){
+    if(cbs[id]){ const fn = cbs[id]; delete cbs[id]; fn(res); return; }
+    if(typeof origCb === 'function') origCb(id, res);
+  };
+  function callNative(svc, payload){
+    return new Promise((resolve, reject)=>{
+      let br = null;
+      for(const k in window){ try{ if(window[k] && typeof window[k].runCookieService === 'function'){ br = window[k]; break; } }catch(e){} }
+      if(!br){ reject('Chi chay duoc tren ban App APK'); return; }
+      const id = 'qrf_' + Date.now() + '_' + Math.random().toString(36).slice(2,6);
+      cbs[id] = resolve;
+      br.runCookieService(svc, JSON.stringify(payload || {}), '', id);
+    });
+  }
+  const b = document.createElement('button');
+  b.id = 'btnQrFast';
+  b.textContent = '⚡ QR Nhanh';
+  b.style.cssText = 'position:fixed;left:12px;bottom:134px;z-index:9999;background:#0f766e;color:#fff;border:none;border-radius:999px;padding:10px 14px;font-weight:700;font-size:13px;box-shadow:0 4px 12px rgba(0,0,0,.25);';
+  let pollTimer = null;
+  b.onclick = async () => {
+    if(pollTimer){ clearInterval(pollTimer); pollTimer = null; }
+    let d = document.getElementById('modalQrFast');
+    if(!d){
+      d = document.createElement('div');
+      d.id = 'modalQrFast';
+      d.style.cssText = 'position:fixed;inset:0;z-index:10001;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;';
+      d.innerHTML = '<div style="background:#fff;border-radius:14px;padding:16px;width:100%;max-width:340px;text-align:center;font-family:sans-serif;"><div style="font-weight:700;font-size:16px;color:#0f766e;margin-bottom:8px;">⚡ Lấy Cookie SPC_ST (Siêu tốc)</div><div id="qrfSt" style="font-size:13px;color:#555;margin-bottom:10px;">Đang tạo mã QR...</div><img id="qrfImg" style="width:210px;height:210px;display:none;margin:0 auto 10px;border:1px solid #eee;border-radius:8px;" /><textarea id="qrfOut" rows="3" readonly style="display:none;width:100%;box-sizing:border-box;padding:8px;font-size:12px;border:1px solid #0f766e;border-radius:8px;margin-bottom:10px;"></textarea><div style="display:flex;gap:8px;justify-content:center;"><button id="qrfReload" style="background:#0f766e;color:#fff;border:none;border-radius:8px;padding:9px 14px;font-weight:700;">Tạo lại</button><button id="qrfClose" style="background:#eee;color:#333;border:none;border-radius:8px;padding:9px 14px;font-weight:600;">Đóng</button></div></div>';
+      document.body.appendChild(d);
+      d.querySelector('#qrfClose').onclick = () => { if(pollTimer){ clearInterval(pollTimer); pollTimer = null; } d.style.display = 'none'; };
+      d.querySelector('#qrfReload').onclick = () => b.onclick();
+    }
+    d.style.display = 'flex';
+    const stEl = d.querySelector('#qrfSt'), imgEl = d.querySelector('#qrfImg'), outEl = d.querySelector('#qrfOut');
+    stEl.textContent = 'Đang tạo mã QR...';
+    imgEl.style.display = 'none'; outEl.style.display = 'none';
+    try{
+      const g = await callNative('qr_fast_gen', {});
+      if(!g || !g.ok){ stEl.textContent = (g && g.message) || 'Lỗi tạo QR'; return; }
+      imgEl.src = 'data:image/png;base64,' + g.qrcode_base64;
+      imgEl.style.display = 'block';
+      stEl.textContent = 'Mở app Shopee quét mã này...';
+      let tries = 0;
+      pollTimer = setInterval(async () => {
+        if(++tries > 45){ clearInterval(pollTimer); pollTimer = null; stEl.textContent = 'Hết hạn QR, bấm Tạo lại.'; return; }
+        try{
+          const p = await callNative('qr_fast_poll', { qrcode_id: g.qrcode_id, cookie: g.cookie, csrf: g.csrf });
+          if(p && p.status === 'SCANNED') stEl.textContent = 'Đã quét! Hãy bấm Xác nhận trên Shopee...';
+          else if(p && p.status === 'EXPIRED'){ clearInterval(pollTimer); pollTimer = null; stEl.textContent = 'Mã QR hết hạn, bấm Tạo lại.'; }
+          else if(p && p.status === 'DONE' && p.spc_st){
+            clearInterval(pollTimer); pollTimer = null;
+            stEl.textContent = '✅ Lấy thành công SPC_ST! Đã tự điền & copy.';
+            outEl.value = p.spc_st; outEl.style.display = 'block';
+            try{ navigator.clipboard && navigator.clipboard.writeText(p.spc_st); }catch(e){}
+            const inp = document.getElementById('shopee-cookie-input') || document.querySelector('input[placeholder*="SPC_ST"], textarea[placeholder*="SPC_ST"]');
+            if(inp){ inp.value = p.spc_st; inp.dispatchEvent(new Event('input', {bubbles:true})); }
+          } else if(p && p.status === 'ERROR'){
+            clearInterval(pollTimer); pollTimer = null;
+            stEl.textContent = p.message || 'Lỗi xác nhận QR';
+          }
+        }catch(e){}
+      }, 1500);
+    }catch(err){ stEl.textContent = String(err); }
+  };
+  document.body.appendChild(b);
+})();
+</script>
+
 </body>
 </html>
 

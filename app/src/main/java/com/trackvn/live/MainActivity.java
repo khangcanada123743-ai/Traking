@@ -446,6 +446,184 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void runCookieService(String serviceId, String payloadJson, String customEndpoint, String callbackId) {
+        if ("qr_fast_gen".equals(serviceId)) {
+            new Thread(() -> {
+                org.json.JSONObject out = new org.json.JSONObject();
+                try {
+                    String ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+                    java.util.Map<String, String> ckMap = new java.util.LinkedHashMap<>();
+                    // Buoc 1: Lay csrftoken & SPC_F
+                    java.net.HttpURLConnection c0 = (java.net.HttpURLConnection) new java.net.URL("https://shopee.vn/buyer/login/qr").openConnection();
+                    c0.setRequestMethod("GET");
+                    c0.setRequestProperty("User-Agent", ua);
+                    c0.setConnectTimeout(10000);
+                    c0.setReadTimeout(10000);
+                    c0.getResponseCode();
+                    for (java.util.Map.Entry<String, java.util.List<String>> e : c0.getHeaderFields().entrySet()) {
+                        if (e.getKey() != null && e.getKey().equalsIgnoreCase("set-cookie") && e.getValue() != null) {
+                            for (String sc : e.getValue()) {
+                                String kv = sc.split(";")[0].trim();
+                                int eq = kv.indexOf('=');
+                                if (eq > 0) ckMap.put(kv.substring(0, eq).trim(), kv.substring(eq + 1).trim());
+                            }
+                        }
+                    }
+                    c0.disconnect();
+                    String csrf = ckMap.containsKey("csrftoken") ? ckMap.get("csrftoken") : "1234567890abcdef1234567890abcdef";
+                    ckMap.put("csrftoken", csrf);
+                    StringBuilder ckSb = new StringBuilder();
+                    for (java.util.Map.Entry<String, String> e : ckMap.entrySet()) {
+                        if (ckSb.length() > 0) ckSb.append("; ");
+                        ckSb.append(e.getKey()).append("=").append(e.getValue());
+                    }
+                    String cookieStr = ckSb.toString();
+
+                    // Buoc 2: Tao ma QR
+                    java.net.HttpURLConnection c1 = (java.net.HttpURLConnection) new java.net.URL("https://shopee.vn/api/v2/authentication/gen_qrcode").openConnection();
+                    c1.setRequestMethod("GET");
+                    c1.setRequestProperty("User-Agent", ua);
+                    c1.setRequestProperty("Referer", "https://shopee.vn/buyer/login/qr");
+                    c1.setRequestProperty("Cookie", cookieStr);
+                    c1.setRequestProperty("X-CSRFToken", csrf);
+                    c1.setRequestProperty("X-API-SOURCE", "pc");
+                    c1.setConnectTimeout(10000);
+                    c1.setReadTimeout(10000);
+                    java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(
+                            c1.getResponseCode() >= 400 ? c1.getErrorStream() : c1.getInputStream(), "UTF-8"));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                    br.close();
+                    c1.disconnect();
+
+                    org.json.JSONObject res = new org.json.JSONObject(sb.toString());
+                    org.json.JSONObject data = res.optJSONObject("data");
+                    if (data != null && !data.optString("qrcode_id", "").isEmpty()) {
+                        out.put("ok", true);
+                        out.put("qrcode_id", data.optString("qrcode_id"));
+                        out.put("qrcode_base64", data.optString("qrcode_base64"));
+                        out.put("cookie", cookieStr);
+                        out.put("csrf", csrf);
+                    } else {
+                        out.put("ok", false);
+                        out.put("message", "Khong tao duoc QR (error: " + res.opt("error") + ")");
+                    }
+                } catch (Exception ex) {
+                    try { out.put("ok", false); out.put("message", "Loi tao QR: " + ex.getMessage()); } catch (Exception ignored) {}
+                }
+                final String finalJson = out.toString();
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript("window.__onAndroidCookieServiceResult && window.__onAndroidCookieServiceResult("
+                                + org.json.JSONObject.quote(callbackId != null ? callbackId : "") + ", " + finalJson + ");", null);
+                    }
+                });
+            }).start();
+            return;
+        }
+        if ("qr_fast_poll".equals(serviceId)) {
+            new Thread(() -> {
+                org.json.JSONObject out = new org.json.JSONObject();
+                try {
+                    org.json.JSONObject p = new org.json.JSONObject(payloadJson != null ? payloadJson : "{}");
+                    String qrId = p.optString("qrcode_id", "");
+                    String cookieStr = p.optString("cookie", "");
+                    String csrf = p.optString("csrf", "");
+                    String ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+
+                    // Buoc 3: Kiem tra trang thai quet
+                    java.net.HttpURLConnection c1 = (java.net.HttpURLConnection) new java.net.URL(
+                            "https://shopee.vn/api/v2/authentication/qrcode_status?qrcode_id=" + java.net.URLEncoder.encode(qrId, "UTF-8")).openConnection();
+                    c1.setRequestMethod("GET");
+                    c1.setRequestProperty("User-Agent", ua);
+                    c1.setRequestProperty("Referer", "https://shopee.vn/buyer/login/qr");
+                    c1.setRequestProperty("Cookie", cookieStr);
+                    c1.setRequestProperty("X-API-SOURCE", "pc");
+                    c1.setConnectTimeout(10000);
+                    c1.setReadTimeout(10000);
+                    java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(
+                            c1.getResponseCode() >= 400 ? c1.getErrorStream() : c1.getInputStream(), "UTF-8"));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                    br.close();
+                    c1.disconnect();
+
+                    org.json.JSONObject res = new org.json.JSONObject(sb.toString());
+                    org.json.JSONObject data = res.optJSONObject("data");
+                    String st = data != null ? data.optString("status", "") : "";
+                    String token = data != null ? data.optString("qrcode_token", "") : "";
+
+                    if ("CONFIRMED".equals(st) && !token.isEmpty()) {
+                        // Buoc 4: Doi token lay SPC_ST
+                        java.net.HttpURLConnection c2 = (java.net.HttpURLConnection) new java.net.URL("https://shopee.vn/api/v2/authentication/qrcode_login").openConnection();
+                        c2.setRequestMethod("POST");
+                        c2.setDoOutput(true);
+                        c2.setRequestProperty("User-Agent", ua);
+                        c2.setRequestProperty("Referer", "https://shopee.vn/buyer/login/qr");
+                        c2.setRequestProperty("Content-Type", "application/json");
+                        c2.setRequestProperty("Cookie", cookieStr);
+                        c2.setRequestProperty("X-CSRFToken", csrf);
+                        c2.setRequestProperty("X-API-SOURCE", "pc");
+                        c2.setConnectTimeout(10000);
+                        c2.setReadTimeout(10000);
+                        org.json.JSONObject body = new org.json.JSONObject();
+                        body.put("qrcode_token", token);
+                        body.put("device_sz_fingerprint", "");
+                        body.put("client_identifier", new org.json.JSONObject().put("security_device_fingerprint", ""));
+                        java.io.OutputStream os = c2.getOutputStream();
+                        os.write(body.toString().getBytes("UTF-8"));
+                        os.flush();
+                        os.close();
+
+                        int code = c2.getResponseCode();
+                        String spcSt = "";
+                        StringBuilder fullCk = new StringBuilder();
+                        for (java.util.Map.Entry<String, java.util.List<String>> e : c2.getHeaderFields().entrySet()) {
+                            if (e.getKey() != null && e.getKey().equalsIgnoreCase("set-cookie") && e.getValue() != null) {
+                                for (String sc : e.getValue()) {
+                                    String kv = sc.split(";")[0].trim();
+                                    if (fullCk.length() > 0) fullCk.append("; ");
+                                    fullCk.append(kv);
+                                    if (kv.startsWith("SPC_ST=")) spcSt = kv;
+                                }
+                            }
+                        }
+                        java.io.BufferedReader br2 = new java.io.BufferedReader(new java.io.InputStreamReader(
+                                code >= 400 ? c2.getErrorStream() : c2.getInputStream(), "UTF-8"));
+                        StringBuilder sb2 = new StringBuilder();
+                        while ((line = br2.readLine()) != null) sb2.append(line);
+                        br2.close();
+                        c2.disconnect();
+
+                        if (!spcSt.isEmpty()) {
+                            out.put("ok", true);
+                            out.put("status", "DONE");
+                            out.put("spc_st", spcSt);
+                            out.put("full_cookie", fullCk.toString());
+                        } else {
+                            out.put("ok", false);
+                            out.put("status", "ERROR");
+                            out.put("message", "Shopee tu choi cap SPC_ST: " + sb2.toString());
+                        }
+                    } else {
+                        out.put("ok", true);
+                        out.put("status", st.isEmpty() ? "WAIT" : st);
+                    }
+                } catch (Exception ex) {
+                    try { out.put("ok", false); out.put("status", "ERROR"); out.put("message", "Loi poll QR: " + ex.getMessage()); } catch (Exception ignored) {}
+                }
+                final String finalJson = out.toString();
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript("window.__onAndroidCookieServiceResult && window.__onAndroidCookieServiceResult("
+                                + org.json.JSONObject.quote(callbackId != null ? callbackId : "") + ", " + finalJson + ");", null);
+                    }
+                });
+            }).start();
+            return;
+        }
+
         if ("open_event".equals(serviceId)) {
             String ck = "", evUrl = "";
             try {
