@@ -243,6 +243,41 @@ public class ShopeeCookieSuiteClient {
                     return out;
                 }
 
+        case "fetch_orders": {
+            String ck = payload.optString("cookie", "").trim(); if (ck.isEmpty()) ck = rawCookie;
+            String[] nc = normalizeCookie(ck);
+            JSONObject r = httpRequest("GET", "https://shopee.vn/api/v4/order/get_order_list?limit=15&list_type=6&offset=0", nc[0], nc[1], null, false);
+            int code = r.optInt("httpCode", 0); JSONArray orders = new JSONArray();
+            try {
+                JSONObject jb = new JSONObject(r.optString("body", ""));
+                JSONObject data = jb.optJSONObject("data");
+                JSONArray list = data != null ? data.optJSONArray("details_list") : null;
+                if (list != null) for (int i = 0; i < list.length(); i++) {
+                    JSONObject it = list.optJSONObject(i); if (it == null) continue;
+                    JSONObject ic = it.optJSONObject("info_card"), sh = it.optJSONObject("shipping");
+                    JSONObject tr = sh != null ? sh.optJSONObject("tracking_info") : null;
+                    String oid = ic != null ? String.valueOf(ic.optLong("order_id", 0)) : "";
+                    long total = ic != null ? ic.optLong("final_total", 0) / 100000L : 0;
+                    String pName = "Don Shopee #" + oid, pImg = "";
+                    if (ic != null && ic.optJSONArray("order_list_cards") != null && ic.optJSONArray("order_list_cards").length() > 0) {
+                        JSONArray its = ic.optJSONArray("order_list_cards").optJSONObject(0).optJSONArray("items");
+                        if (its != null && its.length() > 0) {
+                            pName = its.optJSONObject(0).optString("name", pName);
+                            String h = its.optJSONObject(0).optString("image", "");
+                            if (!h.isEmpty()) pImg = "https://down-vn.img.susercontent.com/file/" + h;
+                        }
+                    }
+                    JSONObject o = new JSONObject();
+                    o.put("code", "SP" + oid); o.put("name", pName); o.put("img", pImg); o.put("cod", total);
+                    o.put("desc", tr != null ? tr.optString("description", "Dang cap nhat") : "Cho cap nhat");
+                    o.put("status", it.optInt("list_type", 0) == 3 ? "delivered" : "shipping");
+                    orders.put(o);
+                }
+                out.put("ok", orders.length() > 0 || jb.optInt("error", -1) == 0); out.put("orders", orders);
+                out.put("message", orders.length() > 0 ? "Da tai " + orders.length() + " don Shopee." : "Loi Shopee: " + jb.optInt("error", code));
+            } catch (Exception ex) { out.put("ok", false); out.put("message", "Loi doc du lieu (" + code + "): " + ex.getMessage()); }
+            return out;
+        }
                 case "check_gtc_sll": {
                     String cookiesRaw = payload.optString("cookies", "").trim();
                     if (cookiesRaw.isEmpty()) cookiesRaw = rawCookie;
