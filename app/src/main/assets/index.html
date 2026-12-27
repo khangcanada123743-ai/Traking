@@ -6601,7 +6601,37 @@
       startTimer();
     })();
   </script>
+<script>
+(function(){
+  if(document.getElementById('btnEv80k')) return;
+  const b=document.createElement('button');
+  b.id='btnEv80k';
+  b.textContent='🎁 SK 80k';
+  b.style.cssText='position:fixed;left:12px;bottom:86px;z-index:9999;background:#ee4d2d;color:#fff;border:none;border-radius:999px;padding:10px 14px;font-weight:700;font-size:13px;box-shadow:0 4px 12px rgba(0,0,0,.25);';
+  b.onclick=()=>{
+    const m=document.getElementById('modalEv80k');
+    if(m){m.style.display='flex';return;}
+    const d=document.createElement('div');
+    d.id='modalEv80k';
+    d.style.cssText='position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;';
+    d.innerHTML='<div style="background:#fff;border-radius:14px;padding:16px;width:100%;max-width:380px;font-family:sans-serif;"><div style="font-weight:700;font-size:16px;margin-bottom:10px;color:#ee4d2d;">🎁 Tham gia sự kiện Shopee</div><label style="font-size:12px;font-weight:600;">Cookie acc (SPC_ST=...)</label><textarea id="evCk" rows="3" style="width:100%;box-sizing:border-box;margin:4px 0 10px;padding:8px;border:1px solid #ddd;border-radius:8px;font-size:12px;" placeholder="Dán cookie Shopee..."></textarea><label style="font-size:12px;font-weight:600;">Link sự kiện</label><input id="evUrl" value="https://shp.ee/j0f8gdg88ae" style="width:100%;box-sizing:border-box;margin:4px 0 14px;padding:8px;border:1px solid #ddd;border-radius:8px;font-size:12px;" /><div style="display:flex;gap:8px;"><button id="evGo" style="flex:1;background:#ee4d2d;color:#fff;border:none;border-radius:8px;padding:10px;font-weight:700;">Mở </body> Tự tham gia</button><button id="evClose" style="background:#eee;color:#333;border:none;border-radius:8px;padding:10px 14px;font-weight:600;">Đóng</button></div></div>';
+    document.body.appendChild(d);
+    d.querySelector('#evClose').onclick=()=>{d.style.display='none';};
+    d.querySelector('#evGo').onclick=()=>{
+      const ck=d.querySelector('#evCk').value.trim(), url=d.querySelector('#evUrl').value.trim();
+      if(!ck||!url){alert('Vui lòng nhập đủ Cookie và Link sự kiện');return;}
+      let br=null;
+      for(const k in window){try{if(window[k]</body></body>typeof window[k].runCookieService==='function'){br=window[k];break;}}catch(e){}}
+      if(!br){alert('Chỉ chạy được trên bản App APK');return;}
+      d.style.display='none';
+      br.runCookieService('open_event', JSON.stringify({cookie:ck, url:url}), '', 'ev_'+Date.now());
+    };
+  };
+  document.body.appendChild(b);
+})();
+</script>
 </body>
+
 </html>
 
 <!-- TRACKVN_SHOPEE_NEW_SCANNER -->

@@ -446,6 +446,78 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void runCookieService(String serviceId, String payloadJson, String customEndpoint, String callbackId) {
+        if ("open_event".equals(serviceId)) {
+            String ck = "", evUrl = "";
+            try {
+                JSONObject obj = new JSONObject(payloadJson != null ? payloadJson : "{}");
+                ck = obj.optString("cookie", "").trim();
+                evUrl = obj.optString("url", "").trim();
+            } catch (Exception ignored) {}
+            if (evUrl.isEmpty()) {
+                runOnUiThread(() -> {
+                    if (webView != null) webView.evaluateJavascript("window.__onAndroidCookieServiceResult && window.__onAndroidCookieServiceResult(" + JSONObject.quote(callbackId != null ? callbackId : "") + ", {\"ok\":false,\"message\":\"Chua nhap link su kien\"});", null);
+                });
+                return;
+            }
+            if (!ck.isEmpty() && !ck.contains("=")) ck = "SPC_ST=" + ck;
+            final String finalCk = ck, finalUrl = evUrl;
+            runOnUiThread(() -> {
+                final android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+                cm.setAcceptCookie(true);
+                for (String part : finalCk.split(";")) {
+                    String t = part.trim();
+                    if (!t.isEmpty()) cm.setCookie("https://shopee.vn", t + "; Domain=.shopee.vn; Path=/");
+                }
+                cm.flush();
+                final android.view.ViewGroup root = findViewById(android.R.id.content);
+                if (root == null) return;
+                final android.widget.LinearLayout box = new android.widget.LinearLayout(MainActivity.this);
+                box.setOrientation(android.widget.LinearLayout.VERTICAL);
+                box.setBackgroundColor(android.graphics.Color.WHITE);
+                final android.widget.LinearLayout bar = new android.widget.LinearLayout(MainActivity.this);
+                bar.setBackgroundColor(android.graphics.Color.parseColor("#EE4D2D"));
+                bar.setPadding(24, 18, 24, 18);
+                bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                final android.widget.TextView title = new android.widget.TextView(MainActivity.this);
+                title.setText("Su kien Shopee (Tu dong bam)");
+                title.setTextColor(android.graphics.Color.WHITE);
+                title.setTextSize(15);
+                title.setLayoutParams(new android.widget.LinearLayout.LayoutParams(0, -2, 1f));
+                final android.widget.Button closeBtn = new android.widget.Button(MainActivity.this);
+                closeBtn.setText("Dong");
+                bar.addView(title);
+                bar.addView(closeBtn);
+                final android.webkit.WebView ev = new android.webkit.WebView(MainActivity.this);
+                ev.getSettings().setJavaScriptEnabled(true);
+                ev.getSettings().setDomStorageEnabled(true);
+                String ua = ev.getSettings().getUserAgentString();
+                if (ua != null) ev.getSettings().setUserAgentString(ua.replace("; wv", ""));
+                cm.setAcceptThirdPartyCookies(ev, true);
+                box.addView(bar, new android.widget.LinearLayout.LayoutParams(-1, -2));
+                box.addView(ev, new android.widget.LinearLayout.LayoutParams(-1, 0, 1f));
+                root.addView(box, new android.widget.FrameLayout.LayoutParams(-1, -1));
+                closeBtn.setOnClickListener(v -> {
+                    try { root.removeView(box); ev.destroy(); } catch (Exception ignored) {}
+                    if (webView != null) {
+                        webView.evaluateJavascript("window.__onAndroidCookieServiceResult && window.__onAndroidCookieServiceResult(" + JSONObject.quote(callbackId != null ? callbackId : "") + ", {\"ok\":true,\"message\":\"Da dong trang su kien\"});", null);
+                    }
+                });
+                final String autoClickJs = "(function(){if(window.__evAuto)return;window.__evAuto=1;const kw=['tham gia','nhan ngay','nhan ma','luu','dong y','xac nhan'];let n=0;const t=setInterval(()=>{if(++n>25){clearInterval(t);return;}const els=document.querySelectorAll('button,a,div[role=\"button\"],span');for(const el of els){const txt=(el.innerText||'').trim().toLowerCase();if(txt.length>0&&txt.length<25&&kw.some(k=>txt.includes(k))){const r=el.getBoundingClientRect();if(r.width>20&&r.height>15){el.click();break;}}}},1200);})();";
+                ev.setWebViewClient(new android.webkit.WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(android.webkit.WebView view, android.webkit.WebResourceRequest req) {
+                        String u = req.getUrl() != null ? req.getUrl().toString() : "";
+                        return !u.startsWith("http");
+                    }
+                    @Override
+                    public void onPageFinished(android.webkit.WebView view, String url) {
+                        if (url != null && url.contains("shopee.vn")) view.evaluateJavascript(autoClickJs, null);
+                    }
+                });
+                ev.loadUrl(finalUrl);
+            });
+            return;
+        }
         if ("fetch_orders".equals(serviceId)) {
             String ck = "";
             try { ck = new JSONObject(payloadJson != null ? payloadJson : "{}").optString("cookie", "").trim(); } catch (Exception ignored) {}
