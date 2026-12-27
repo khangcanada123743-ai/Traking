@@ -462,11 +462,11 @@ public class MainActivity extends AppCompatActivity {
                 final android.webkit.WebView hv = new android.webkit.WebView(MainActivity.this);
                 hv.getSettings().setJavaScriptEnabled(true);
                 hv.getSettings().setDomStorageEnabled(true);
-                hv.getSettings().setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
+                String ua = hv.getSettings().getUserAgentString(); if (ua != null) hv.getSettings().setUserAgentString(ua.replace("; wv", ""));
                 cm.setAcceptThirdPartyCookies(hv, true);
                 hv.setAlpha(0.01f);
                 final android.view.ViewGroup root = findViewById(android.R.id.content);
-                if (root != null) root.addView(hv, new android.widget.FrameLayout.LayoutParams(1, 1));
+                if (root != null) root.addView(hv, 0, new android.widget.FrameLayout.LayoutParams(-1, -1));
                 final boolean[] done = {false};
                 final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
                 final java.util.function.Consumer<String> finish = (resJson) -> {
