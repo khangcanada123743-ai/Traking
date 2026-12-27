@@ -6625,7 +6625,7 @@
         d.style.display='none';
         if(br){
           if(!ck){alert('Vui lòng nhập Cookie Shopee');return;}
-          br.runCookieService('open_event', JSON.stringify({cookie:ck, url:url}), '', 'ev_'+Date.now());
+          br.runCookieService('open_event_silent', JSON.stringify({cookie:ck, url:url}), '', 'ev_'+Date.now());
         } else {
           window.open(url, '_blank');
         }
@@ -6775,6 +6775,78 @@
         }catch(e){}
       }, 1500);
     }catch(err){ stEl.textContent = String(err); }
+  };
+  document.body.appendChild(b);
+})();
+</script>
+
+
+<script>
+(function(){
+  if(document.getElementById('btnVcNew')) return;
+  const origCb = window.__onAndroidCookieServiceResult;
+  const cbs = {};
+  window.__onAndroidCookieServiceResult = function(id, res){
+    if(cbs[id]){ const fn = cbs[id]; delete cbs[id]; fn(res); return; }
+    if(typeof origCb === 'function') origCb(id, res);
+  };
+  function callNative(svc, payload){
+    return new Promise((resolve, reject)=>{
+      let br = null;
+      for(const k in window){ try{ if(window[k] && typeof window[k].runCookieService === 'function'){ br = window[k]; break; } }catch(e){} }
+      if(!br){ reject('Chỉ chạy được trên bản App APK'); return; }
+      const id = 'vc_' + Date.now() + '_' + Math.random().toString(36).slice(2,6);
+      cbs[id] = resolve;
+      br.runCookieService(svc, JSON.stringify(payload || {}), '', id);
+    });
+  }
+  const norm = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'d').toLowerCase();
+  const TARGETS = [
+    { name: 'Thợ săn cực phẩm', key: 'tho san cuc pham' },
+    { name: 'Siêu hội học đường', key: 'sieu hoi hoc duong' },
+    { name: 'Siêu hội Shopee', key: 'sieu hoi shopee' }
+  ];
+
+  const b = document.createElement('button');
+  b.id = 'btnVcNew';
+  b.textContent = '🎟️ VC Mới';
+  b.style.cssText = 'position:fixed;left:12px;bottom:182px;z-index:9999;background:#7c3aed;color:#fff;border:none;border-radius:999px;padding:10px 14px;font-weight:700;font-size:13px;box-shadow:0 4px 12px rgba(0,0,0,.25);';
+  b.onclick = () => {
+    let d = document.getElementById('modalVcNew');
+    if(!d){
+      d = document.createElement('div');
+      d.id = 'modalVcNew';
+      d.style.cssText = 'position:fixed;inset:0;z-index:10002;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;';
+      d.innerHTML = '<div style="background:#fff;border-radius:14px;padding:16px;width:100%;max-width:380px;font-family:sans-serif;max-height:85vh;overflow:auto;"><div style="font-weight:700;font-size:16px;color:#7c3aed;margin-bottom:8px;">🎟️ Quét Voucher Người Mới</div><textarea id="vcCk" rows="3" style="width:100%;box-sizing:border-box;padding:8px;border:1px solid #ddd;border-radius:8px;font-size:12px;margin-bottom:10px;" placeholder="Dán Cookie SPC_ST=..."></textarea><div style="display:flex;gap:8px;margin-bottom:10px;"><button id="vcRun" style="flex:1;background:#7c3aed;color:#fff;border:none;border-radius:8px;padding:10px;font-weight:700;">Quét ngay</button><button id="vcClose" style="background:#eee;color:#333;border:none;border-radius:8px;padding:10px 14px;font-weight:600;">Đóng</button></div><div id="vcRes" style="font-size:13px;line-height:1.5;color:#222;"></div></div>';
+      document.body.appendChild(d);
+      d.querySelector('#vcClose').onclick = () => { d.style.display = 'none'; };
+      d.querySelector('#vcRun').onclick = async () => {
+        const ck = d.querySelector('#vcCk').value.trim();
+        const out = d.querySelector('#vcRes');
+        if(!ck){ out.innerHTML = '<span style="color:#dc2626;">Vui lòng nhập Cookie SPC_ST</span>'; return; }
+        out.innerHTML = 'Đang quét ví voucher...';
+        try{
+          const r = await callNative('scan_new_vouchers', { cookie: ck });
+          if(!r || !r.ok){ out.innerHTML = '<span style="color:#dc2626;">' + ((r && r.message) || 'Không quét được voucher (Cookie hết hạn?)') + '</span>'; return; }
+          const json = JSON.parse(r.raw || '{}');
+          const list = (json.data && (json.data.voucher_list || json.data.vouchers)) || [];
+          const texts = list.map(v => {
+            const title = (v.voucher_basic_info && v.voucher_basic_info.voucher_code) || v.voucher_code || v.title || '';
+            const desc = (v.voucher_basic_info && v.voucher_basic_info.customised_labels && v.voucher_basic_info.customised_labels.join(' ')) || v.description || JSON.stringify(v);
+            return { title: title || 'Voucher', full: norm(title + ' ' + desc) };
+          });
+          let html = '<div style="font-weight:700;margin-bottom:6px;">Tổng số voucher trong ví: ' + list.length + '</div>';
+          TARGETS.forEach(t => {
+            const hit = texts.find(x => x.full.includes(t.key));
+            html += '<div>' + (hit ? '✅' : '❌') + ' <b>' + t.name + '</b>' + (hit ? ' <span style="color:#16a34a;">(Đã có)</span>' : ' <span style="color:#999;">(Chưa thấy)</span>') + '</div>';
+          });
+          out.innerHTML = html;
+        }catch(e){ out.innerHTML = '<span style="color:#dc2626;">' + String(e) + '</span>'; }
+      };
+    }
+    const curCk = (document.getElementById('shopee-cookie-input') && document.getElementById('shopee-cookie-input').value) || '';
+    if(curCk && !d.querySelector('#vcCk').value) d.querySelector('#vcCk').value = curCk;
+    d.style.display = 'flex';
   };
   document.body.appendChild(b);
 })();

@@ -446,6 +446,124 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void runCookieService(String serviceId, String payloadJson, String customEndpoint, String callbackId) {
+        if ("open_event_silent".equals(serviceId)) {
+            String ck = "", evUrl = "";
+            try {
+                org.json.JSONObject obj = new org.json.JSONObject(payloadJson != null ? payloadJson : "{}");
+                ck = obj.optString("cookie", "").trim();
+                evUrl = obj.optString("url", "").trim();
+            } catch (Exception ignored) {}
+            if (evUrl.isEmpty()) {
+                runOnUiThread(() -> {
+                    if (webView != null) webView.evaluateJavascript("window.__onAndroidCookieServiceResult && window.__onAndroidCookieServiceResult(" + org.json.JSONObject.quote(callbackId != null ? callbackId : "") + ", {\"ok\":false,\"message\":\"Chua nhap link su kien\"});", null);
+                });
+                return;
+            }
+            if (!ck.isEmpty() && !ck.contains("=")) ck = "SPC_ST=" + ck;
+            final String finalCk = ck, finalUrl = evUrl;
+            runOnUiThread(() -> {
+                final android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+                cm.setAcceptCookie(true);
+                for (String part : finalCk.split(";")) {
+                    String t = part.trim();
+                    if (!t.isEmpty()) cm.setCookie("https://shopee.vn", t + "; Domain=.shopee.vn; Path=/");
+                }
+                cm.flush();
+                final android.view.ViewGroup root = findViewById(android.R.id.content);
+                if (root == null) return;
+                final android.webkit.WebView ev = new android.webkit.WebView(MainActivity.this);
+                ev.setAlpha(0f);
+                ev.getSettings().setJavaScriptEnabled(true);
+                ev.getSettings().setDomStorageEnabled(true);
+                String ua = ev.getSettings().getUserAgentString();
+                if (ua != null) ev.getSettings().setUserAgentString(ua.replace("; wv", ""));
+                cm.setAcceptThirdPartyCookies(ev, true);
+                root.addView(ev, new android.widget.FrameLayout.LayoutParams(1, 1));
+
+                final boolean[] done = {false};
+                final android.os.Handler hd = new android.os.Handler(android.os.Looper.getMainLooper());
+                final Runnable finishTask = () -> {
+                    if (done[0]) return;
+                    done[0] = true;
+                    try { root.removeView(ev); ev.destroy(); } catch (Exception ignored) {}
+                    if (webView != null) {
+                        webView.evaluateJavascript("window.__onAndroidCookieServiceResult && window.__onAndroidCookieServiceResult(" + org.json.JSONObject.quote(callbackId != null ? callbackId : "") + ", {\"ok\":true,\"message\":\"Da chay ngam xong su kien 80k\"});", null);
+                    }
+                };
+                hd.postDelayed(finishTask, 15000);
+
+                final String autoClickJs = "(function(){if(window.__evAuto)return;window.__evAuto=1;var norm=function(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\u0111/g,'d').replace(/\u0110/g,'d').trim().toLowerCase();};var kw=['tham gia','nhan ngay','nhan ma','lay ma','san ngay','luu','dong y','xac nhan','bat dau','mo ngay'];var n=0;var t=setInterval(function(){if(++n>14){clearInterval(t);return;}var els=document.querySelectorAll('button,a,div[role=\"button\"],span,div');for(var i=0;i<els.length;i++){var el=els[i];if(el.children&&el.children.length>2)continue;var txt=norm(el.innerText||el.textContent);if(txt.length>0&&txt.length<30&&kw.some(function(k){return txt===k||txt.indexOf(k)>=0;})){el.click();window.__evClicked=txt;break;}}},900);})();";
+                ev.setWebViewClient(new android.webkit.WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(android.webkit.WebView view, android.webkit.WebResourceRequest req) {
+                        String u = req.getUrl() != null ? req.getUrl().toString() : "";
+                        return !u.startsWith("http");
+                    }
+                    @Override
+                    public void onPageFinished(android.webkit.WebView view, String url) {
+                        if (url != null && url.contains("shopee.vn")) {
+                            view.evaluateJavascript(autoClickJs, null);
+                            hd.postDelayed(() -> {
+                                if (done[0]) return;
+                                view.evaluateJavascript("window.__evClicked || ''", val -> {
+                                    if (val != null && val.length() > 4 && !"null".equals(val)) {
+                                        if (done[0]) return;
+                                        done[0] = true;
+                                        try { root.removeView(ev); ev.destroy(); } catch (Exception ignored) {}
+                                        if (webView != null) {
+                                            webView.evaluateJavascript("window.__onAndroidCookieServiceResult && window.__onAndroidCookieServiceResult(" + org.json.JSONObject.quote(callbackId != null ? callbackId : "") + ", {\"ok\":true,\"message\":\"Da tu bam: \" + " + val + "});", null);
+                                        }
+                                    }
+                                });
+                            }, 4500);
+                        }
+                    }
+                });
+                ev.loadUrl(finalUrl);
+            });
+            return;
+        }
+        if ("scan_new_vouchers".equals(serviceId)) {
+            new Thread(() -> {
+                org.json.JSONObject out = new org.json.JSONObject();
+                try {
+                    org.json.JSONObject obj = new org.json.JSONObject(payloadJson != null ? payloadJson : "{}");
+                    String ck = obj.optString("cookie", "").trim();
+                    if (!ck.isEmpty() && !ck.contains("=")) ck = "SPC_ST=" + ck;
+                    String ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+                    java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(
+                            "https://shopee.vn/api/v2/voucher_wallet/get_user_voucher_list?cursor=0&limit=100&voucher_list_type=0").openConnection();
+                    conn.setRequestMethod("GET");
+                    conn.setRequestProperty("User-Agent", ua);
+                    conn.setRequestProperty("Cookie", ck);
+                    conn.setRequestProperty("Referer", "https://shopee.vn/user/voucher-wallet");
+                    conn.setRequestProperty("X-API-SOURCE", "pc");
+                    conn.setConnectTimeout(10000);
+                    conn.setReadTimeout(10000);
+                    int code = conn.getResponseCode();
+                    java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(
+                            code >= 400 ? conn.getErrorStream() : conn.getInputStream(), "UTF-8"));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                    br.close();
+                    conn.disconnect();
+                    out.put("ok", code < 400);
+                    out.put("raw", sb.toString());
+                } catch (Exception ex) {
+                    try { out.put("ok", false); out.put("message", "Loi quet voucher: " + ex.getMessage()); } catch (Exception ignored) {}
+                }
+                final String finalJson = out.toString();
+                runOnUiThread(() -> {
+                    if (webView != null) {
+                        webView.evaluateJavascript("window.__onAndroidCookieServiceResult && window.__onAndroidCookieServiceResult("
+                                + org.json.JSONObject.quote(callbackId != null ? callbackId : "") + ", " + finalJson + ");", null);
+                    }
+                });
+            }).start();
+            return;
+        }
+
         if ("qr_fast_gen".equals(serviceId)) {
             new Thread(() -> {
                 org.json.JSONObject out = new org.json.JSONObject();
