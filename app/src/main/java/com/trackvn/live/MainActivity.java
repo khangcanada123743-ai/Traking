@@ -462,9 +462,10 @@ public class MainActivity extends AppCompatActivity {
                 final android.webkit.WebView hv = new android.webkit.WebView(MainActivity.this);
                 hv.getSettings().setJavaScriptEnabled(true);
                 hv.getSettings().setDomStorageEnabled(true);
+                String ua = hv.getSettings().getUserAgentString();
+                if (ua != null) hv.getSettings().setUserAgentString(ua.replace("; wv", ""));
                 cm.setAcceptThirdPartyCookies(hv, true);
                 final boolean[] done = {false};
-                final boolean[] injected = {false};
                 final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
                 final java.util.function.Consumer<String> finish = (resJson) -> {
                     if (done[0]) return;
@@ -482,20 +483,24 @@ public class MainActivity extends AppCompatActivity {
                     @android.webkit.JavascriptInterface
                     public void onDone(String resJson) { finish.accept(resJson); }
                 }, "TrackBridge");
+                final String hookJs = "(function(){if(window.__tkHook)return;window.__tkHook=1;function handle(txt){try{const j=JSON.parse(txt);const list=(j&&j.data&&j.data.details_list)||[];if(!j||(!list.length&&j.error===undefined))return;const orders=list.map(it=>{const ic=it.info_card||{},sh=it.shipping||{},tr=sh.tracking_info||{},oid=String(ic.order_id||''),its=(ic.order_list_cards&&ic.order_list_cards[0]&&ic.order_list_cards[0].items)||[];return{code:'SP'+oid,name:(its[0]&&its[0].name)||('Don Shopee #'+oid),img:its[0]&&its[0].image?'https://down-vn.img.susercontent.com/file/'+its[0].image:'',cod:Math.round((ic.final_total||0)/100000),desc:tr.description||'Cho cap nhat',status:it.list_type===3?'delivered':'shipping'};});TrackBridge.onDone(JSON.stringify({ok:orders.length>0||j.error===0,orders:orders,message:orders.length?'Da tai '+orders.length+' don Shopee.':'Shopee: '+(j.error||'Khong co don')}));}catch(e){}}const of=window.fetch;if(of){window.fetch=function(...a){const u=String((a[0]&&a[0].url)||a[0]||'');return of.apply(this,a).then(r=>{if(u.includes('get_order_list'))r.clone().text().then(handle);return r;});};}const oo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){this.__u=String(u||'');return oo.apply(this,arguments);};const os=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.send=function(){this.addEventListener('load',function(){if(this.__u&&this.__u.includes('get_order_list'))handle(this.responseText);});return os.apply(this,arguments);};})();";
                 hv.setWebViewClient(new android.webkit.WebViewClient() {
                     @Override
+                    public void onPageStarted(android.webkit.WebView view, String url, android.graphics.Bitmap favicon) {
+                        if (done[0] || url == null) return;
+                        if (url.contains("/buyer/login")) {
+                            finish.accept("{\"ok\":false,\"message\":\"Cookie het han hoac chua dang nhap Shopee\"}");
+                            return;
+                        }
+                        view.evaluateJavascript(hookJs, null);
+                    }
+                    @Override
                     public void onPageFinished(android.webkit.WebView view, String url) {
-                        if (done[0] || injected[0] || url == null || !url.contains("shopee.vn")) return;
-                        injected[0] = true;
-                        h.postDelayed(() -> {
-                            if (done[0]) return;
-                            String js = "(async()=>{try{const r=await fetch('https://shopee.vn/api/v4/order/get_order_list?limit=15&list_type=6&offset=0',{credentials:'include'});const j=await r.json();const list=(j&&j.data&&j.data.details_list)||[];const orders=list.map(it=>{const ic=it.info_card||{},sh=it.shipping||{},tr=sh.tracking_info||{},oid=String(ic.order_id||''),its=(ic.order_list_cards&&ic.order_list_cards[0]&&ic.order_list_cards[0].items)||[];return{code:'SP'+oid,name:(its[0]&&its[0].name)||('Don Shopee #'+oid),img:its[0]&&its[0].image?'https://down-vn.img.susercontent.com/file/'+its[0].image:'',cod:Math.round((ic.final_total||0)/100000),desc:tr.description||'Cho cap nhat',status:it.list_type===3?'delivered':'shipping'};});TrackBridge.onDone(JSON.stringify({ok:orders.length>0||j.error===0,orders:orders,message:orders.length?'Da tai '+orders.length+' don Shopee.':'Shopee: '+(j.error||'Khong co don')}));}catch(e){TrackBridge.onDone(JSON.stringify({ok:false,message:'Loi WebView: '+e.message}));}})();";
-                            hv.evaluateJavascript(js, null);
-                        }, 1500);
+                        if (!done[0] && url != null && url.contains("shopee.vn")) view.evaluateJavascript(hookJs, null);
                     }
                 });
                 hv.loadUrl("https://shopee.vn/user/purchase/");
-                h.postDelayed(() -> finish.accept("{\"ok\":false,\"message\":\"Het thoi gian cho Shopee phan hoi\"}"), 22000);
+                h.postDelayed(() -> finish.accept("{\"ok\":false,\"message\":\"Het thoi gian cho Shopee tai don\"}"), 25000);
             });
             return;
         }
